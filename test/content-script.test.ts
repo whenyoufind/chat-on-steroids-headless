@@ -25665,6 +25665,11 @@ describe('app Stop command uses current native turn proof', () => {
     live.hook.observe();
     live.trustedClick(live.document.querySelector('[data-testid="stop-button"]')!);
     stopGenerating(live.document);
+    const stale = live.document.createElement('div');
+    stale.setAttribute('data-app-shell-main-surface', '');
+    stale.innerHTML = '<div data-thread-find-target="conversation"><div data-turn-key></div></div>';
+    stale.querySelector('[data-turn-key]')!.setAttribute('data-clf-shell-running', live.document.location.pathname);
+    live.document.body.append(stale);
     composer.textContent = 'Send this directly';
     live.trustedClick(send);
     await settle();

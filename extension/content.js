@@ -8687,7 +8687,7 @@
         button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
     // After a manual Stop, let ChatGPT accept the next draft as soon as its
     // native composer is ready, even if CoS still has the old turn recorded.
-    if (sendNativelyAfterStop && !CLF_DOM.stopButton() && !CLF_DOM.generating()) return false;
+    if (sendNativelyAfterStop && !CLF_DOM.stopButton()) return false;
     const draft = CLF_DOM.composerLines(composer);
     if (!draft.trim()) return false;
     event.preventDefault();
