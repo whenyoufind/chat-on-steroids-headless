@@ -14,7 +14,8 @@ const daemon = path.join(root, 'out/headless/main.cjs');
 const temp = await mkdtemp(path.join(os.tmpdir(), 'cos-node-smoke-'));
 const profile = path.join(temp, 'profile');
 const project = path.join(temp, 'fixture');
-const env = { ...process.env, CLF_BRIDGE_PORTS: '0' };
+const codex = path.join(temp, 'codex');
+const env = { ...process.env, CODEX_HOME: codex, CLF_BRIDGE_PORTS: '0' };
 const cli = (...args) => execFileSync(process.execPath, [daemon, '--profile', profile, ...args], {
   cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 40_000
 });
@@ -75,6 +76,9 @@ async function mcp(url, method, params = {}) {
 }
 try {
   await mkdir(project);
+  const sharedSkill = path.join(codex, 'skills', 'shared-fixture');
+  await mkdir(sharedSkill, { recursive: true });
+  await writeFile(path.join(sharedSkill, 'SKILL.md'), '---\nname: shared-fixture\ndescription: A shared Codex skill for the smoke test.\n---\nSkill body is read separately.\n');
   await writeFile(path.join(project, 'hello.txt'), 'node-daemon-fixture\n');
   cli('init', '--manual', '--folder', project, '--keep-urls');
   // Simulate an existing imported profile that had both old opt-ins disabled.
@@ -127,6 +131,10 @@ try {
   assert.ok(tools.result.tools.some(tool => tool.name === 'exec_command'));
   const file = await mcp(first.url, 'tools/call', { name: 'read', arguments: { paths: ['/fixture/hello.txt'] } });
   assert.ok(!file.result.isError && JSON.stringify(file.result).includes('node-daemon-fixture'), 'actual Core read');
+  const catalog = await mcp(first.url, 'tools/call', { name: 'read', arguments: { paths: ['/skills'] } });
+  const catalogText = JSON.stringify(catalog.result);
+  assert.ok(catalogText.includes('/user-skills/codex/skills') && catalogText.includes('shared-fixture'));
+  assert.ok(!catalogText.includes('Skill body is read separately'));
   const exec = await mcp(first.url, 'tools/call', { name: 'exec_command', arguments: { cmd: 'printf node-daemon-exec', workdir: '/fixture' } });
   assert.ok(!exec.result.isError && JSON.stringify(exec.result).includes('node-daemon-exec'), 'actual Core command');
   await stop();

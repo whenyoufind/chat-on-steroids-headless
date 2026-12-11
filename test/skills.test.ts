@@ -198,7 +198,7 @@ describe('managed Skills store', () => {
     const instructions = skillCatalogInstructions();
     expect(instructions).toContain('# Installed skills');
     expect(instructions).toContain(JSON.stringify(path.join(userData, 'skills')));
-    expect(instructions).toContain('No skills are installed');
+    expect(instructions).toContain('No managed skills are installed');
     expect(instructions).toContain('Install or maintain requested skills with the file and command tools.');
   });
 

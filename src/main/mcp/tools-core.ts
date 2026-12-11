@@ -2444,10 +2444,13 @@ async function readOne(
     const note = truncated
       ? `\n(stopped at ${MAX_DIR_ENTRIES} entries — read a subfolder, or use a glob such as ${resolved.virtual}/**/*.ts)`
       : '';
-    const text =
+    const listing =
       entries.length === 0
         ? `--- ${resolved.virtual} — empty folder ---`
         : `--- ${resolved.virtual} — ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}, one level ---\n${body}${note}`;
+    const text = resolved.virtual === '/skills' && options.canRead
+      ? `${listing}\n\n${skillLibraryInstructions(await listSkillLibrary())}`
+      : listing;
     return { text, bytes: Buffer.byteLength(text, 'utf8') };
   }
 
@@ -2597,6 +2600,7 @@ function boundedNumberedRead(
 
 export type { ToolResult };
 import { firstTaskRoot } from '../skill-access.js';
+import { listSkillLibrary, skillLibraryInstructions } from '../skill-library.js';
 import { reportedUsageLimits } from '../session/usage.js';
 import { readProviderUsage } from '../provider-usage.js';
 import { usageReport } from '../usage-tool.js';
