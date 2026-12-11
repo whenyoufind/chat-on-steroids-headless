@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { makeTempDir, removeTempDir } from './helpers.js';
 import { faultGate } from './helpers.js';
+import { CosClient } from '../src/orchestrator/client.js';
 import type { ToolResult } from '../src/main/mcp/kernel.js';
 
 vi.mock('electron', () => ({
@@ -47,6 +48,7 @@ beforeEach(async () => {
   await config.saveConfig({ ...current, controlApi: { enabled: true, allowActions: true },
     multiAgent: { ...current.multiAgent, enabled: true, allowUnattributedCalls: false, autoWorktrees: false } });
   broker.onSwarmPersistNow(snapshot => durable.writeDurableNow('swarm', snapshot));
+  broker.onRetiredWorkersPersistNow(snapshot => durable.writeDurableNow('retired-workers', snapshot));
   await api.startControlApi();
 });
 
@@ -70,10 +72,10 @@ async function request(route: string, body?: unknown) {
   return { status: response.status, body: await response.json() as any };
 }
 
-function worker(action: 'spawn' | 'status' | 'reports' | 'message' | 'ack', data: any) {
+function worker(action: 'spawn' | 'status' | 'reports' | 'message' | 'ack' | 'stop' | 'projects', data: any) {
   const { ownerId, ...body } = data;
   const route = '/v1/workers/' + ownerId + (action === 'status' ? '' : '/' + action);
-  return action === 'status' || action === 'reports'
+  return action === 'status' || action === 'reports' || action === 'projects'
     ? request(route + (body.runId ? '?runId=' + body.runId : ''))
     : request(route, body);
 }
@@ -283,7 +285,7 @@ it.each(['actions', 'workers'])('refuses every worker route when %s are disabled
     controlApi: { enabled: true, allowActions: setting !== 'actions' },
     multiAgent: { ...current.multiAgent, enabled: setting !== 'workers' }
   });
-  for (const action of ['status', 'reports', 'spawn', 'message', 'ack'] as const) {
+  for (const action of ['status', 'reports', 'spawn', 'message', 'ack', 'stop', 'projects'] as const) {
     const response = await worker(action, { ownerId, runId: spawn.runId });
     expect(response.status, action).toBe(403);
     expect(response.body).toEqual({ error: setting === 'actions' ? 'actions_disabled' : 'workers_disabled' });
@@ -316,4 +318,59 @@ it.each(['actions', 'workers'])('withholds worker status if %s are revoked while
   });
   expect((await worker('reports', { ownerId, runId: spawn.runId })).body.messages)
     .toMatchObject([{ text: expect.stringContaining('retained after revocation') }]);
+});
+
+it('exposes only currently approved registered local projects and uses the existing broker via the orchestrator client', async () => {
+  const folder = await fs.mkdtemp(path.join(directory, 'orchestrator-project-'));
+  const other = await fs.mkdtemp(path.join(directory, 'orchestrator-revoked-'));
+  await config.saveConfig({ ...config.getConfig(), roots: [{ name: 'approved', path: directory }] });
+  const project = await addProject(folder);
+  await addProject(other);
+  await config.saveConfig({ ...config.getConfig(), roots: [{ name: 'approved', path: folder }] });
+  const client = await CosClient.create({ profile: directory, workspace: folder, owner: ownerId });
+  expect((await client.projects()).projects).toEqual([{ id: project.id, name: project.name, path: folder }]);
+  const spawn = await client.spawn({ workers: [{ name: 'Audit', goal: 'Inspect the fixture.', scope: ['README.md'], acceptanceCriteria: ['Report findings.'] }] }) as { runId: string };
+  const invited = (await client.status(spawn.runId)).workers[0]!;
+  expect(invited).toMatchObject({ id: 'worker-1', state: 'invited', allocationId: spawn.runId });
+  expect(broker.statusForCaller({ localOwnerId: ownerId, runId: spawn.runId }).state.agents.find(row => row.id === 'worker-1')?.task).toContain('Acceptance criteria:');
+  expect(await client.wait({ runId: spawn.runId, workerIds: ['worker-1'], timeoutMs: 1000 })).toMatchObject({ timedOut: true });
+  broker.bindConversation('worker-1', 'orchestrator-result-chat', spawn.runId);
+  broker.finishAgent({ conversationId: 'orchestrator-result-chat' }, 'RESULT: reviewed README');
+  broker.releaseQuiescentRun({ allowPendingReports: true }, spawn.runId);
+  expect(await client.wait({ runId: spawn.runId, workerIds: ['worker-1'] })).toMatchObject({ timedOut: false });
+  const result = await client.result({ runId: spawn.runId, workerId: 'worker-1' });
+  expect(result.reports).toMatchObject([{ from: 'worker-1', text: expect.stringContaining('reviewed README') }]);
+  expect((await client.result({ runId: spawn.runId, workerId: 'worker-1' })).reports).toEqual(result.reports);
+  await client.ack({ runId: spawn.runId, messageIds: result.reports.map(row => row.id) });
+  expect((await client.result({ runId: spawn.runId, workerId: 'worker-1' })).reports).toEqual([]);
+  const followup = await client.message({ runId: spawn.runId, workerId: 'worker-1', text: 'Check the spelling too.' }) as { runId: string };
+  expect((await client.status(followup.runId)).workers[0]).toMatchObject({ state: 'waking', allocationId: spawn.runId });
+});
+
+it('cancels only the exact owned never-bound worker invitation and leaves another owner untouched', async () => {
+  const foreignOwner = '22222222-2222-4222-8222-222222222222';
+  const own = (await worker('spawn', { ownerId, workers: [{ task: 'Own invitation.' }] })).body;
+  const foreign = (await worker('spawn', { ownerId: foreignOwner, workers: [{ task: 'Foreign invitation.' }] })).body;
+  const stop = { ownerId, runId: own.runId, allocationId: own.runId, workerId: 'worker-1' };
+  expect((await worker('stop', { ...stop, allocationId: foreign.runId })).status).toBe(409);
+  expect((await worker('stop', { ...stop, runId: foreign.runId, allocationId: foreign.runId })).status).toBeGreaterThanOrEqual(400);
+  expect((await worker('stop', stop)).body).toMatchObject({ state: 'cancelled_invitation' });
+  expect((await worker('status', { ownerId, runId: own.runId })).body.workers[0].state).toBe('failed');
+  expect((await worker('status', { ownerId: foreignOwner, runId: foreign.runId })).body.workers[0].state).toBe('invited');
+  expect((await worker('stop', stop)).status).toBe(409);
+});
+
+it('stops only the exact recorded worker turn through the normal bridge Stop path', async () => {
+  const spawn = (await worker('spawn', { ownerId, workers: [{ task: 'Worker answer.' }] })).body;
+  broker.bindConversation('worker-1', 'orchestrator-stop-chat', spawn.runId);
+  const session = await createSession({ title: 'Worker', conversationId: 'orchestrator-stop-chat',
+    origin: { kind: 'worker', fromSessionId: null, agentId: 'worker-1', task: 'Worker answer.' } });
+  await appendEvent(session.id, { kind: 'turn_start', source: 'extension', time: Date.now(), turnId: 'exact-worker-turn' });
+  const status = (await worker('status', { ownerId, runId: spawn.runId })).body.workers[0];
+  expect(status.turnId).toBe('exact-worker-turn');
+  const stop = { ownerId, runId: spawn.runId, allocationId: status.allocationId, workerId: 'worker-1' };
+  expect((await worker('stop', stop)).body.error).toBe('worker_turn_required');
+  expect((await worker('stop', { ...stop, turnId: 'previous-turn' })).body.error).toBe('worker_turn_not_running');
+  expect((await worker('stop', { ...stop, turnId: status.turnId })).body).toMatchObject({ state: 'stop_requested' });
+  expect((await worker('stop', { ...stop, turnId: status.turnId })).status).toBe(409);
 });

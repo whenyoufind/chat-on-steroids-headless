@@ -84,6 +84,8 @@ try {
   await writeFile(path.join(temp, 'notify-send'), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$COS_SMOKE_NOTICE"\n', { mode: 0o700 });
   await writeFile(path.join(project, 'hello.txt'), 'node-daemon-fixture\n');
   cli('init', '--manual', '--folder', project, '--keep-urls');
+  const registeredProject = JSON.parse(cli('project-add', project));
+  cli('control-api', 'allow-actions');
   // Simulate an existing imported profile that had both old opt-ins disabled.
   const legacyConfigPath = path.join(profile, 'config.json');
   const legacyConfig = JSON.parse(await readFile(legacyConfigPath, 'utf8'));
@@ -91,6 +93,12 @@ try {
   legacyConfig.multiAgent.wakePrimeOnWorkerFinish = false;
   await writeFile(legacyConfigPath, JSON.stringify(legacyConfig));
   const first = await start();
+  const controlDir = path.join(profile, 'control-api');
+  const endpoint = JSON.parse(await readFile(path.join(controlDir, 'endpoint.json'), 'utf8'));
+  const controlToken = (await readFile(path.join(controlDir, 'token'), 'utf8')).trim();
+  const projectReply = await fetch('http://127.0.0.1:' + endpoint.port + '/v1/workers/11111111-1111-4111-8111-111111111111/projects', { headers: { authorization: 'Bearer ' + controlToken }, signal: AbortSignal.timeout(10000) });
+  assert.equal(projectReply.status, 200);
+  assert.deepEqual((await projectReply.json()).projects, [registeredProject]);
   const hello = await bridgeCall(first.bridge, '/hello');
   assert.equal(hello.status, 200);
   assert.equal(hello.body.app, 'chat-on-steroids');

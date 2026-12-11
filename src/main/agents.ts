@@ -5229,7 +5229,7 @@ export interface ClearResult {
  * terminalised, never deleted, so the row stays visible and honestly labelled as over while
  * its queued bootstrap is retired and the slot frees up.
  */
-export function clearAgent(id: string, runId?: string): ClearResult {
+export function clearAgent(id: string, runId?: string, source: 'the user' | 'the local orchestrator' = 'the user'): ClearResult {
   const run = scopedRun(runId);
   if (id === PRIME_ID) {
     if (!run) return { cleared: 'none', report: null, reason: 'there is no run to clear' };
@@ -5249,11 +5249,11 @@ export function clearAgent(id: string, runId?: string): ClearResult {
   // still a terminalisation, so it goes through failAgent like any other; what makes it worth
   // saying separately is that the row was not costing the run a slot.
 
-  const reason = 'the user cleared this worker in the app';
+  const reason = source === 'the user' ? 'the user cleared this worker in the app' : source + ' cleared this worker';
   const outcome = failAgent(
     id,
     reason,
-    `[${id} cleared] The user ended this worker from the app. It will not report and cannot be messaged. Carry on ` +
+    `[${id} cleared] ${source === 'the user' ? 'The user ended this worker from the app.' : 'The local orchestrator ended this worker.'} It will not report and cannot be messaged. Carry on ` +
       'without it, or spawn a replacement worker if the work still needs doing.', {}, run?.runId
   );
   if (outcome) {

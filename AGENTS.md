@@ -6670,11 +6670,13 @@ The worker contract is:
 
 | Request | Body or query | Response |
 | --- | --- | --- |
-| GET `/v1/workers/{ownerId}` | Optional `runId` query. | `runId`, `freeWorkerSlots`, `retainedHistory`, and compact `workers` with broker state and exact recorded `sessionId`. No task or result text. |
+| GET `/v1/workers/{ownerId}` | Optional `runId` query. | `runId`, `freeWorkerSlots`, `retainedHistory`, and compact `workers` with broker state, exact recorded `sessionId`/turn ID, allocation ID, model and registry worktree metadata. No task or result text. |
+| GET `/v1/workers/{ownerId}/projects` | No query. | Approved registered local project IDs, names and paths; remote and revoked projects omitted. |
 | GET `/v1/workers/{ownerId}/reports` | Optional `runId` query. | Bounded redacted `messages` with `id`, `runId`, `from`, `time`, and `text`. Reading status does not consume reports. |
 | POST `/v1/workers/{ownerId}/spawn` | `workers` with `task` and optional `label`. Optional `runId`, `projectId`, and `context`. | 202 with `runId`, admitted `workers`, and `notes`. The saved worker model and effort defaults apply. |
 | POST `/v1/workers/{ownerId}/message` | `messages` with worker `to`, `text`, and optional `label`. Optional `runId`. | 202 with `runId`, `queued` receipt IDs and destinations, and `waking` worker IDs. A wake can return a new run incarnation. |
 | POST `/v1/workers/{ownerId}/ack` | `messageIds` and optional `runId`. | `acknowledged` receipt IDs. Only previously offered reports in an owned family can be acknowledged. Success follows the durable write. |
+| POST `/v1/workers/{ownerId}/stop` | Exact `runId`, `workerId`, `allocationId` and recorded `turnId` (omit turn only for a never-bound invitation). | 202 Stop requested through the bridge, or 200 cancelled invitation after durable broker retirement. Stale/foreign identities cannot stop another turn. |
 
 Tasks, context and message text allow at most 4,000 characters. Labels allow 60.
 A spawn admits at most eight workers. A message call allows sixteen messages.
@@ -6682,6 +6684,8 @@ An acknowledgement allows 128 IDs. Receipt IDs allow up to 100 ASCII letters,
 digits, underscores or hyphens. Unknown request fields and duplicate or unknown query
 keys are refused. Worker destinations use `worker-N`, with a positive integer of at
 most six digits. `runId` and `projectId` are lowercase UUIDs.
+
+The standalone `src/orchestrator/` client uses the local API only, with private per-workspace owner IDs and no automatic mutation retries. STDIO MCP and CLI share it. Scope and criteria are task instructions, not new permission grants. See `docs/orchestrator.md`.
 
 Spawn may select an approved local project. MCP and local callers share
 `agent-admission.ts`. The adapter keeps no separate worker state.

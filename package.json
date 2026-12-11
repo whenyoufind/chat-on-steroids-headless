@@ -53,7 +53,9 @@
     "headless:build": "npm run extension:prepare && node scripts/build-headless.mjs",
     "headless": "node out/headless/main.cjs",
     "headless:smoke": "node scripts/smoke-headless.mjs",
-    "headless:extension": "node scripts/stage-headless-extension.mjs"
+    "headless:extension": "node scripts/stage-headless-extension.mjs",
+    "orchestrator:build": "node scripts/build-orchestrator.mjs",
+    "orchestrator:install": "node scripts/install-orchestrator.mjs"
   },
   "dependencies": {
     "@anthropic-ai/mcpb": "^2.1.2",

@@ -119,11 +119,14 @@ Save a lowercase UUID as `ownerId` and reuse it across calls and app restarts.
 Send POST requests to `/v1/workers/{ownerId}/spawn` to start workers,
 `/v1/workers/{ownerId}/message` to send them messages, and
 `/v1/workers/{ownerId}/ack` to acknowledge report IDs.
-Reports repeat until the caller acknowledges them. All five worker routes return 403
+`GET /v1/workers/{ownerId}/projects` lists registered approved local projects.
+`POST /v1/workers/{ownerId}/stop` takes the exact run, allocation and worker IDs plus
+the recorded turn ID; omit the turn only for a never-bound invitation.
+Reports repeat until the caller acknowledges them. All seven worker routes return 403
 when either switch is off. The other read routes remain available.
 The [worker API contract](../AGENTS.md#18-desktop-workspace-plugins-connection-and-native-control)
 lists the request fields and limits.
-For a CLI and agent skill, see [cos-bridge](https://github.com/abdulsalamgs/cos-bridge).
+For the in-repository CLI, native Codex MCP server and agent skill, see [COS Orchestrator](orchestrator.md). The external [cos-bridge](https://github.com/abdulsalamgs/cos-bridge) is another client.
 
 Requests need `Authorization: Bearer <token>`. Any request with a browser `Origin` is refused.
 A read that waits on something the app cannot answer within 15 seconds gets `504 timeout`, and `/v1/health` keeps answering (within the same rate limit), so a caller can tell an app that is waiting from one that is not running. An app frozen outright answers nothing.

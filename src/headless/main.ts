@@ -14,6 +14,7 @@ import { initConfigPath, loadConfig, getConfig, saveConfig, enableHeadlessWorker
 import { initSecretsPath, setSecret, getSecret, storedSecretsUnreadable } from '../main/secrets.js';
 import { enableNodeWorkspaceSettings, initBrowserWorkspace } from '../main/browser-workspace.js';
 import { approveFolder, onApprovedFoldersChange } from '../main/approved-folders.js';
+import { addProject } from '../main/projects.js';
 import { initDurableStore, readDurable, writeDurableNow, writeDurableSoon, flushDurable } from '../main/durable.js';
 import { initSessionStore, flushSessions, getSessionOrNullIfMissing, getSession, listSessions, readRecentEvents, setRecordingStorageLimit } from '../main/session/store.js';
 import { flushRecorder, setAgentBinder, setAgentConversationLookup, queueDeterministicAttributionRepair, onSessionChange } from '../main/session/recorder.js';
@@ -75,6 +76,8 @@ const help = `Chat On Steroids — Node daemon (Linux)
   activate-import                    initialize imported profile's private keyring
   telegram-import-token              verify same bot via getMe and save token from stdin
   approve PATH                       approve a local folder (daemon stopped)
+  project-add PATH                   register an already approved local project (daemon stopped)
+  control-api off|read-only|allow-actions  configure local API explicitly (daemon stopped)
   telegram-link [--allow-control] [--include-details] [--notifications]
                                      link a bot from private stdin (daemon stopped)
   telegram-unlink                    forget bot and account (daemon stopped)
@@ -333,7 +336,7 @@ async function main(): Promise<void> {
   const companion = __COS_NODE_COMPANION_BUILD__;
   pinShippedCompanion(resolve(__dirname, 'companion', companion), companion);
   if (command === 'companion-build' && !argument && !extra.length) { console.log(companion); return; }
-  if (!['init', 'key', 'approve', 'check', 'serve', 'telegram-link', 'telegram-unlink', 'telegram-status', 'import-desktop', 'activate-import', 'telegram-import-token'].includes(command) || extra.length || (['approve', 'import-desktop'].includes(command) ? !argument : !!argument))
+  if (!['init', 'key', 'approve', 'project-add', 'control-api', 'check', 'serve', 'telegram-link', 'telegram-unlink', 'telegram-status', 'import-desktop', 'activate-import', 'telegram-import-token'].includes(command) || extra.length || (['approve', 'project-add', 'control-api', 'import-desktop'].includes(command) ? !argument : !!argument))
     throw new Error('Invalid command; use --help');
   if (command === 'init' && (Boolean(values.manual) === Boolean(values['tunnel-id']) ||
       (values['tunnel-id'] && !TUNNEL_ID_PATTERN.test(values['tunnel-id']))))
@@ -394,6 +397,15 @@ async function main(): Promise<void> {
     } else if (command === 'approve') {
       await approveFolder(resolve(argument!));
       console.log('Folder approved.');
+    } else if (command === 'project-add') {
+      initDurableStore(owned.path);
+      const project = await addProject(resolve(argument!), { chatgpt: 'later' });
+      await flushDurable();
+      console.log(JSON.stringify({ id: project.id, name: project.name, path: project.path }));
+    } else if (command === 'control-api') {
+      if (!['off', 'read-only', 'allow-actions'].includes(argument!)) throw new Error('Use control-api off, read-only or allow-actions.');
+      await saveConfig({ ...getConfig(), controlApi: { enabled: argument !== 'off', allowActions: argument === 'allow-actions' } });
+      console.log('Local Control API setting saved: ' + argument + '. Changes apply at next daemon start.');
     } else if (command === 'telegram-import-token') {
       if (!imported) throw new Error('Not an imported desktop profile.');
       initDurableStore(owned.path);
