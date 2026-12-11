@@ -1179,7 +1179,9 @@ function accessWorks(next: AppState): boolean {
 
 /** Sets the permission switches to one of Setup's choices and saves them with read-only. */
 function chooseAccess(level: Exclude<AccessLevel, 'custom'>): void {
-  if (!state) return;
+  // Validate before touching switches: an invalid command-rule draft must not
+  // leave a rejected access preset in the form for an unrelated later save.
+  if (!state || applying || !readCommandAllowlist()) return;
   // Read-only keeps the switches as they are, so choosing again restores the same mix.
   if (level !== 'read') {
     const desktop = hostDesktopCapabilities(state);
@@ -1192,6 +1194,10 @@ function chooseAccess(level: Exclude<AccessLevel, 'custom'>): void {
 /** The access step: which choice is on, and the one line that matters for it. */
 function paintAccess(next: AppState): void {
   const level = accessLevel(next);
+  // YOLO is an alias for the existing Full access preset, not a separate policy.
+  const yolo = $<HTMLButtonElement>('yoloModeBtn');
+  yolo.disabled = level === 'full';
+  yolo.classList.toggle('is-on', level === 'full');
   for (const option of document.querySelectorAll<HTMLButtonElement>('[data-access]')) {
     const on = option.dataset.access === level;
     option.setAttribute('aria-checked', String(on));
@@ -2874,6 +2880,12 @@ $('readOnlyBtn').addEventListener('click', () => {
   if (!state) return;
   const current = requestedSettings?.readOnly ?? state.config.readOnly;
   void save({ readOnly: !current });
+});
+
+$('yoloModeBtn').addEventListener('click', () => {
+  if (!state || accessLevel(state) === 'full') return;
+  if (!window.confirm(t('Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.'))) return;
+  chooseAccess('full');
 });
 
 $('addFolder').addEventListener('click', () => void addFolder());

@@ -1,4 +1,8 @@
 {
+  "Worker report notice no longer needed or other input takes priority.": "工作代理報告通知已不再需要，或其他輸入具有優先權。",
+  "Worker report notice no longer needed.": "工作代理報告通知已不再需要。",
+  "YOLO mode": "YOLO 模式",
+  "Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.": "為 COS 聊天和 Codex 工作代理啟用完整存取權限？現有資料夾、指令、聊天信任和系統限制仍然適用。",
   "Delivery recovery": "Delivery recovery",
   "No delivery issues.": "No delivery issues.",
   "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.": "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.",

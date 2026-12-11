@@ -1,4 +1,8 @@
 {
+  "Worker report notice no longer needed or other input takes priority.": "Уведомление об отчёте воркера больше не требуется или другой ввод имеет приоритет.",
+  "Worker report notice no longer needed.": "Уведомление об отчёте воркера больше не требуется.",
+  "YOLO mode": "Режим YOLO",
+  "Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.": "Включить полный доступ для чатов COS и воркеров Codex? Действующие ограничения папок, команд, доверия к чатам и системы сохраняются.",
   "Delivery recovery": "Восстановление доставки",
   "No delivery issues.": "Нет проблем с доставкой.",
   "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.": "Доставка не подтверждена. Откройте сохранённое сообщение и отметьте его проверенным после сверки с Telegram.",

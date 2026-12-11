@@ -1,4 +1,8 @@
 {
+  "Worker report notice no longer needed or other input takes priority.": "Thông báo báo cáo của tác nhân không còn cần thiết hoặc một đầu vào khác được ưu tiên.",
+  "Worker report notice no longer needed.": "Thông báo báo cáo của tác nhân không còn cần thiết.",
+  "YOLO mode": "Chế độ YOLO",
+  "Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.": "Bật toàn quyền truy cập cho các cuộc trò chuyện COS và tác nhân Codex? Các giới hạn hiện tại về thư mục, lệnh, độ tin cậy của cuộc trò chuyện và hệ thống vẫn được áp dụng.",
   "Delivery recovery": "Delivery recovery",
   "No delivery issues.": "No delivery issues.",
   "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.": "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.",

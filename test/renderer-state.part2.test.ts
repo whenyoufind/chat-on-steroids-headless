@@ -596,6 +596,102 @@ it('asks what ChatGPT can do in Setup, and read-only keeps it open with the reas
   expect(doc.getElementById('accessNote')!.textContent).toMatch(/^These permissions keep ChatGPT from editing files or running commands/);
 });
 
+it('offers YOLO as a confirmed shared Full access preset without changing other access gates', async () => {
+  const mounted = await mountChat();
+  const doc = mounted.window.document;
+  const button = doc.getElementById('yoloModeBtn') as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  const cfg = mounted.state.config;
+  cfg.readOnly = true;
+  cfg.capabilities.edit = false;
+  cfg.capabilities.command = false;
+  cfg.commandAllowlist = { enabled: true, mode: 'allow', rules: ['git status'] };
+  cfg.multiAgent.strictChatAllowlist = true;
+  cfg.controlApi = { enabled: false, allowActions: false };
+  mounted.push(structuredClone(mounted.state));
+  expect(button.disabled).toBe(false);
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  mounted.window.confirm = confirm;
+  button.click();
+  expect(mounted.calls).toHaveLength(0);
+  button.click();
+  await waitFor(() => expect(mounted.calls).toHaveLength(1));
+  const saved = mounted.calls[0];
+  expect(saved.readOnly).toBe(false);
+  expect(Object.values(saved.capabilities).every(Boolean)).toBe(true);
+  expect(saved.commandAllowlist).toEqual({ enabled: true, mode: 'allow', rules: ['git status'] });
+  expect(saved.multiAgent.strictChatAllowlist).toBe(true);
+  expect(saved.multiAgent.allowUnattributedCalls).toBe(false);
+  expect(saved.controlApi).toEqual({ enabled: false, allowActions: false });
+  await waitFor(() => expect(button.disabled).toBe(true));
+  expect(doc.querySelector('[data-access="full"]')?.getAttribute('aria-checked')).toBe('true');
+  expect(confirm).toHaveBeenCalledTimes(2);
+  (doc.getElementById('readOnlyBtn') as HTMLButtonElement).click();
+  await waitFor(() => expect(mounted.calls.at(-1).readOnly).toBe(true));
+  await waitFor(() => expect(button.disabled).toBe(false));
+});
+
+it('does not stage YOLO permission changes when the command-rule draft is invalid', async () => {
+  const mounted = await mountChat();
+  const doc = mounted.window.document;
+  const cfg = mounted.state.config;
+  cfg.readOnly = true;
+  cfg.capabilities.edit = false;
+  cfg.capabilities.command = false;
+  mounted.push(structuredClone(mounted.state));
+  const button = doc.getElementById('yoloModeBtn') as HTMLButtonElement;
+  const rules = doc.getElementById('commandAllowlistRules') as HTMLTextAreaElement;
+  const edit = doc.querySelector<HTMLInputElement>('[data-cap="edit"]')!;
+  const command = doc.querySelector<HTMLInputElement>('[data-cap="command"]')!;
+  mounted.window.confirm = vi.fn(() => true);
+  rules.value = 'git status; git diff';
+  button.click();
+  expect(mounted.calls).toHaveLength(0);
+  expect(edit.checked).toBe(false);
+  expect(command.checked).toBe(false);
+  expect(doc.getElementById('commandAllowlistError')!.hidden).toBe(false);
+  rules.value = 'git status';
+  rules.dispatchEvent(new mounted.window.Event('change', { bubbles: true }));
+  await waitFor(() => expect(mounted.calls).toHaveLength(1));
+  expect(mounted.calls[0].readOnly).toBe(true);
+  expect(mounted.calls[0].capabilities.edit).toBe(false);
+  expect(mounted.calls[0].capabilities.command).toBe(false);
+});
+
+it('restores the saved access switches after a rejected YOLO settings save', async () => {
+  const saves: any[] = [];
+  let refuse = true;
+  const mounted = await mountChat({}, [], { saveSettings: (patch: any) => {
+    saves.push(structuredClone(patch));
+    if (refuse) return Promise.resolve({ ok: false, error: 'Settings could not be saved.' });
+    return Promise.resolve({ ok: true, data: mounted.state });
+  } });
+  const doc = mounted.window.document;
+  const cfg = mounted.state.config;
+  cfg.readOnly = true;
+  cfg.capabilities.edit = false;
+  cfg.capabilities.command = false;
+  mounted.push(structuredClone(mounted.state));
+  const button = doc.getElementById('yoloModeBtn') as HTMLButtonElement;
+  const edit = doc.querySelector<HTMLInputElement>('[data-cap="edit"]')!;
+  const command = doc.querySelector<HTMLInputElement>('[data-cap="command"]')!;
+  mounted.window.confirm = vi.fn(() => true);
+  button.focus();
+  button.click();
+  await waitFor(() => expect(saves).toHaveLength(1));
+  expect(saves[0].readOnly).toBe(false);
+  await waitFor(() => { expect(edit.checked).toBe(false); expect(command.checked).toBe(false); });
+  expect(button.disabled).toBe(false);
+  refuse = false;
+  const follow = doc.getElementById('followOutput') as HTMLInputElement;
+  follow.checked = !follow.checked;
+  follow.dispatchEvent(new mounted.window.Event('change', { bubbles: true }));
+  await waitFor(() => expect(saves).toHaveLength(2));
+  expect(saves[1].readOnly).toBe(true);
+  expect(saves[1].capabilities.edit).toBe(false);
+  expect(saves[1].capabilities.command).toBe(false);
+});
+
 it('requires external installation before choosing the built-in browser and signing in', async () => {
   const shown: unknown[] = [];
   const opened: Array<[string, unknown]> = [];

@@ -177,6 +177,61 @@ it('lets a local orchestrator spawn real broker workers without a ChatGPT prime 
   expect(broker.primeConversation(result.body.runId)).toBeNull();
 });
 
+it('does not create native Codex workers that the existing strict chat policy cannot admit', async () => {
+  const current = config.getConfig();
+  try {
+    await config.saveConfig({ ...current, multiAgent: { ...current.multiAgent, strictChatAllowlist: true } });
+    const result = await worker('spawn', { ownerId, workers: [{ task: 'Inspect the project.' }] });
+    expect(result.status).toBe(403);
+    expect(result.body.error).toBe('strict_chat_allowlist');
+    expect((await worker('status', { ownerId })).body.workers).toEqual([]);
+    expect(config.getConfig().multiAgent.strictChatAllowlist).toBe(true);
+  } finally {
+    await config.saveConfig(current);
+  }
+});
+
+it('uses the same current file capabilities for a Codex worker and a regular chat', async () => {
+  const projectFolder = await fs.mkdtemp(path.join(directory, 'shared-capabilities-'));
+  const current = config.getConfig();
+  try {
+    await config.saveConfig({ ...current, roots: [{ name: 'approved', path: projectFolder }],
+      readOnly: true, capabilities: { ...current.capabilities, create: true, edit: true } });
+    const spawn = await worker('spawn', { ownerId, workers: [{ task: 'Inspect the project.' }] });
+    expect(spawn.status, JSON.stringify(spawn.body)).toBe(202);
+    const runId = spawn.body.runId;
+    expect(broker.bindConversation('worker-1', 'shared-capability-worker', runId)).toBe(true);
+    const patchFile = async (localWorker: boolean) => {
+      const live = config.getConfig();
+      const registrar = createRegistrar(null, { roots: live.roots, caps: config.effectiveCapabilities(live),
+        exposedCaps: live.capabilities, readOnly: live.readOnly, agentTools: false, sessionTools: false, exposedFinishTool: false }, 'core');
+      let patch: ((args: { patch: string }) => Promise<ToolResult>) | undefined;
+      registrar.register = ((name, _declaration, callback) => { if (name === 'apply_patch') patch = callback as typeof patch; }) as typeof registrar.register;
+      registerCoreTools(registrar);
+      if (!patch) throw new Error('Expected the previously exposed patch handler');
+      const name = localWorker ? 'codex.txt' : 'chat.txt';
+      return runInCallContext({ startedAt: Date.now(), transportKey: null, agent: localWorker ? 'worker-1' : null,
+        outcome: null, evidence: emptyEvidence(), caller: { transportKey: null, requestId: null,
+          conversationId: localWorker ? 'shared-capability-worker' : 'ordinary-chat', sessionId: null,
+          ...(localWorker ? { runId } : {}) } }, () => patch!({ patch: `*** Begin Patch\n*** Add File: /approved/${name}\n+fixture\n*** End Patch` }));
+    };
+    for (const localWorker of [false, true]) {
+      const refused = await patchFile(localWorker);
+      expect(refused.isError).toBe(true);
+      expect(refused.content).toContainEqual({ type: 'text', text: expect.stringContaining('TOOL_DISABLED') });
+    }
+    expect(await fs.readdir(projectFolder)).toEqual([]);
+    await config.saveConfig({ ...config.getConfig(), readOnly: false });
+    for (const localWorker of [false, true]) {
+      const result = await patchFile(localWorker);
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    }
+    expect((await fs.readdir(projectFolder)).sort()).toEqual(['chat.txt', 'codex.txt']);
+  } finally {
+    await config.saveConfig(current);
+  }
+});
+
 it('collects exact worker reports across parking, explicitly acknowledges them, and reuses the sleeper', async () => {
   const spawn = (await worker('spawn', { ownerId, workers: [{ task: 'First assignment.' }] })).body;
   broker.bindConversation('worker-1', 'local-worker-chat', spawn.runId);

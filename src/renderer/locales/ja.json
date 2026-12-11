@@ -1,4 +1,8 @@
 {
+  "Worker report notice no longer needed or other input takes priority.": "ワーカーの報告通知は不要になったか、別の入力が優先されます。",
+  "Worker report notice no longer needed.": "ワーカーの報告通知は不要になりました。",
+  "YOLO mode": "YOLO モード",
+  "Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.": "COS チャットと Codex ワーカーのフルアクセスを有効にしますか？既存のフォルダー、コマンド、チャットの信頼設定、システムの制限は引き続き適用されます。",
   "Delivery recovery": "Delivery recovery",
   "No delivery issues.": "No delivery issues.",
   "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.": "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.",

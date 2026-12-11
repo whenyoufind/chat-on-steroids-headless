@@ -509,9 +509,12 @@
                 <section class="settings-section workspace-section workspace-permissions">
                   <header class="settings-section-head workspace-section-head">
                     <div><h2>Permissions</h2><p>Control which local capabilities ChatGPT can use.</p></div>
-                    <button class="btn" id="readOnlyBtn" type="button">
-                      <i class="ico ph ph-lock-key" aria-hidden="true"></i>Read-only
-                    </button>
+                    <span class="workspace-section-actions">
+                      <button class="btn" id="yoloModeBtn" type="button" title="Full access">YOLO mode</button>
+                      <button class="btn" id="readOnlyBtn" type="button">
+                        <i class="ico ph ph-lock-key" aria-hidden="true"></i>Read-only
+                      </button>
+                    </span>
                   </header>
                   <div class="settings-surface workspace-surface scroll">
                     <div id="groups"></div>

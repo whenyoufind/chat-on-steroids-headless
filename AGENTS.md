@@ -4617,6 +4617,12 @@ admission, and local control cannot adopt an unrelated ChatGPT prime or another 
 run. No ChatGPT prime conversation is opened. Worker topology, capacity, workspace isolation,
 sleep/reuse, inboxes and browser-command fences remain owned by the existing broker.
 
+Native Codex and chat-spawned workers use the same COS capability pool and approved roots.
+Workspace Permissions' YOLO mode is a confirmed shortcut for the existing Full access preset,
+not an override of command rules, chat trust, connector grants or system consent. Strict chat
+allowlisting still requires a trusted ChatGPT prime, so native Codex spawn is refused while
+that policy is active. Independent per-worker permissions are deferred research, not a feature.
+
 `agent-admission.ts` is the shared staged durability/worktree/measurement implementation for
 MCP and local entry points. Browser bootstraps/revivals follow committed admission only.
 The local API rechecks its action grant, worker switch and Setup profile before commit; an unaccepted revision is

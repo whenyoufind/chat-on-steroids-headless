@@ -1,4 +1,8 @@
 {
+  "Worker report notice no longer needed or other input takes priority.": "La notification du rapport de l’agent n’est plus nécessaire ou une autre saisie est prioritaire.",
+  "Worker report notice no longer needed.": "La notification du rapport de l’agent n’est plus nécessaire.",
+  "YOLO mode": "Mode YOLO",
+  "Enable Full access for COS chats and Codex workers? Existing folder, command, chat trust and system restrictions still apply.": "Activer l’accès complet pour les chats COS et les agents Codex ? Les restrictions de dossiers, de commandes, de confiance des chats et du système restent applicables.",
   "Delivery recovery": "Delivery recovery",
   "No delivery issues.": "No delivery issues.",
   "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.": "Delivery was not confirmed. Open the retained message and mark it reviewed after checking Telegram.",

@@ -103,6 +103,14 @@ export async function serveWorkerAction(method: string, route: string, raw: unkn
   authorizeCurrent();
   if (selected.action === 'spawn') {
     const body = parse(spawnBody, raw);
+    // A native Codex owner is not a trusted ChatGPT prime. Do not silently relax
+    // the existing conversation policy or create workers that cannot use tools.
+    const assertWorkerAccess = () => {
+      if (getConfig().multiAgent.strictChatAllowlist) {
+        throw new RequestError(403, 'strict_chat_allowlist', 'Strict chat allowlisting requires a trusted ChatGPT prime; native Codex workers do not have one.');
+      }
+    };
+    assertWorkerAccess();
     const caller = { ...selected.caller, runId: body.runId };
     const roots = JSON.stringify(getConfig().roots);
     const workspace = body.projectId ? await projectWorkspace(body.projectId) : null;
@@ -115,6 +123,7 @@ export async function serveWorkerAction(method: string, route: string, raw: unkn
         workspace,
         assertCurrent: () => {
           authorizeCurrent();
+          assertWorkerAccess();
           if (workspace && JSON.stringify(getConfig().roots) !== roots) throw new RequestError(409, 'project_roots_changed');
         },
         validate: async () => { if (body.projectId) await projectWorkspace(body.projectId); }
