@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,8 +15,9 @@ const daemon = path.join(root, 'out/headless/main.cjs');
 const temp = await mkdtemp(path.join(os.tmpdir(), 'cos-node-smoke-'));
 const profile = path.join(temp, 'profile');
 const project = path.join(temp, 'fixture');
+const notice = path.join(temp, 'notice');
 const codex = path.join(temp, 'codex');
-const env = { ...process.env, CODEX_HOME: codex, CLF_BRIDGE_PORTS: '0' };
+const env = { ...process.env, CODEX_HOME: codex, CLF_BRIDGE_PORTS: '0', PATH: `${temp}:${process.env.PATH}`, COS_SMOKE_NOTICE: notice };
 const cli = (...args) => execFileSync(process.execPath, [daemon, '--profile', profile, ...args], {
   cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 40_000
 });
@@ -79,6 +81,7 @@ try {
   const sharedSkill = path.join(codex, 'skills', 'shared-fixture');
   await mkdir(sharedSkill, { recursive: true });
   await writeFile(path.join(sharedSkill, 'SKILL.md'), '---\nname: shared-fixture\ndescription: A shared Codex skill for the smoke test.\n---\nSkill body is read separately.\n');
+  await writeFile(path.join(temp, 'notify-send'), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$COS_SMOKE_NOTICE"\n', { mode: 0o700 });
   await writeFile(path.join(project, 'hello.txt'), 'node-daemon-fixture\n');
   cli('init', '--manual', '--folder', project, '--keep-urls');
   // Simulate an existing imported profile that had both old opt-ins disabled.
@@ -95,6 +98,20 @@ try {
   assert.equal(pair.status, 200);
   const token = pair.body.token;
   assert.ok(typeof token === 'string' && token.length === 43);
+  const at = Date.now();
+  const conversationId = 'c0ffee00-1111-4111-8111-111111111111';
+  const observe = events => bridgeCall(first.bridge, '/events', { conversationId, events }, token);
+  assert.equal((await observe([
+    { kind: 'user_message', time: at, text: 'Notification smoke fixture', messageId: 'notice-user' },
+    { kind: 'turn_start', time: at + 1, turnId: 'notice-interrupted' },
+    { kind: 'turn_end', time: at + 2, turnId: 'notice-interrupted', outcome: 'interrupted' }
+  ])).status, 200);
+  assert.equal((await observe([
+    { kind: 'user_message', time: at + 3, text: 'Finish this test', messageId: 'notice-user-finish' },
+    { kind: 'turn_start', time: at + 4, turnId: 'notice-completed' },
+    { kind: 'turn_end', time: at + 5, turnId: 'notice-completed', outcome: 'completed' }
+  ])).status, 200);
+  await waitFor(() => existsSync(notice));
   const key = (await readFile(path.join(profile, 'browser-workspace.key'), 'utf8')).trim();
   assert.equal((await bridgeCall(first.bridge, '/workspace-permissions', { action: 'list', key })).status, 401);
   assert.equal((await bridgeCall(first.bridge, '/workspace-permissions', { action: 'list', key: 'a'.repeat(43) }, token)).status, 403);
@@ -155,6 +172,8 @@ try {
   assert.equal(restored.body.nodeSettings.wakePrimeOnWorkerFinish, true);
   await stop();
   const log = await readFile(path.join(profile, 'app.log'), 'utf8');
+  const notices = (await readFile(notice, 'utf8')).split('\n');
+  assert.equal(notices.filter(line => line === '--app-name=Chat On Steroids').length, 1, 'only a completed turn notifies');
   assert.ok(log.includes('connected (build ' + companion + ')'), 'matching companion observed by daemon');
   assert.ok(!log.includes('but this app ships'), 'no build mismatch on the prepared companion');
   console.log('PASS: standalone Node startup, real Secret Service, bridge pairing, matching companion ' + companion + ', private folder permissions, MCP catalog/read/exec, persistent restart and graceful shutdown.');

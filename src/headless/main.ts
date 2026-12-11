@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { pinShippedCompanion } from '../main/extension-path.js';
 declare const __COS_NODE_COMPANION_BUILD__: string;
 import { mkdir, lstat } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { importDesktop, verifyDesktopImport, verifyImportedTelegramToken } from './import-desktop.js';
 import { validLink } from '../main/telegram-app.js';
 import { importedTopicLedgerMatches } from '../main/telegram-topics.js';
@@ -168,7 +168,7 @@ function startSchedules(): ReturnType<typeof setInterval> {
   return setInterval(check, 30_000);
 }
 
-/** No native notification or idle-state dependency. The upstream phone policy handles unknown idle. */
+/** The daemon has no app window or idle state. Desktop delivery uses the session bus. */
 async function startNodePhone(): Promise<() => void> {
   installPhonePush({ settings: () => ({ ...DEFAULT_PHONE_PUSH, ...getConfig().ui.phonePush }),
     token: () => getSecret('ntfyToken'), now: Date.now, idleState: () => 'unknown',
@@ -176,13 +176,23 @@ async function startNodePhone(): Promise<() => void> {
       const reply = await fetch(url, { method: 'POST', body, headers, signal: AbortSignal.timeout(10_000), redirect: 'error' });
       return { ok: reply.ok, status: reply.status };
     }, log: logInfo, telegram: telegramDestination });
-  const unsubscribe = await startTelegramRuntime({ fetch });
+  const unsubscribe = await startTelegramRuntime({ fetch }).catch(() => {
+    logWarn('Telegram startup failed; Core continues');
+    return () => {};
+  });
   const turnNotifier = createTurnNotifier({ getSession,
     lastAnswer: async id => { const [answer] = await readRecentEvents(id, 1, { kinds: ['assistant_message'] });
       return answer?.kind === 'assistant_message' ? answer.message.text : null; },
-    enabled: () => false, focused: () => false,
+    enabled: () => getConfig().ui.turnNotifications !== false && Boolean(process.env.DBUS_SESSION_BUS_ADDRESS),
+    focused: () => false,
     automated: id => goalSwitchEnabledFor(id) || waitingForSubAgents(id) || pendingPrimeCompletionWakes(id).length > 0,
-    recentlyNotified: () => false, show: () => {},
+    recentlyNotified: () => false,
+    show: (title, body) => {
+      const plain = (value: string) => value.replace(/\0/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      execFile('notify-send', ['--app-name=Chat On Steroids', '--', plain(title), plain(body)], { timeout: 5000 }, error => {
+        if (error) logWarn('Desktop completion notification failed');
+      });
+    },
     turnStartedAt: async id => { const [start] = await readRecentEvents(id, 1, { kinds: ['turn_start'] }); return start?.time ?? null; },
     phone: event => { void pushToPhone({ kind: 'finished', ...event }); }
   });
@@ -264,7 +274,7 @@ async function serve(directory: string, bridgeOnly: boolean, showUrl: boolean): 
     if (stopping) return;
     if (getConfig().controlApi.enabled) await startControlApi();
     if (!bridgeOnly) {
-      try { stopPhone = await startNodePhone(); } catch { logWarn('Telegram startup failed; Core continues'); }
+      try { stopPhone = await startNodePhone(); } catch { logWarn('Notification startup failed; Core continues'); }
       let last = '';
       let displayedUrl = '';
       onStatusChange(status => {
