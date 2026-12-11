@@ -119,7 +119,7 @@ Save a lowercase UUID as `ownerId` and reuse it across calls and app restarts.
 Send POST requests to `/v1/workers/{ownerId}/spawn` to start workers,
 `/v1/workers/{ownerId}/message` to send them messages, and
 `/v1/workers/{ownerId}/ack` to acknowledge report IDs.
-`GET /v1/workers/{ownerId}/projects` lists registered approved local projects.
+`GET /v1/workers/{ownerId}/projects` lists registered approved local projects, and an optional `workspacePath` query checks approval of a native local folder. Spawn accepts either that approved `workspacePath` or a registered `projectId`; registration is optional.
 `POST /v1/workers/{ownerId}/stop` takes the exact run, allocation and worker IDs plus
 the recorded turn ID; omit the turn only for a never-bound invitation.
 Reports repeat until the caller acknowledges them. All seven worker routes return 403

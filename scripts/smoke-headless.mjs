@@ -99,6 +99,14 @@ try {
   const projectReply = await fetch('http://127.0.0.1:' + endpoint.port + '/v1/workers/11111111-1111-4111-8111-111111111111/projects', { headers: { authorization: 'Bearer ' + controlToken }, signal: AbortSignal.timeout(10000) });
   assert.equal(projectReply.status, 200);
   assert.deepEqual((await projectReply.json()).projects, [registeredProject]);
+  const nested = path.join(project, 'unregistered');
+  await mkdir(nested);
+  const workspaceReply = await fetch('http://127.0.0.1:' + endpoint.port + '/v1/workers/11111111-1111-4111-8111-111111111111/projects?' + new URLSearchParams({ workspacePath: await realpath(nested) }), { headers: { authorization: 'Bearer ' + controlToken }, signal: AbortSignal.timeout(10000) });
+  assert.equal(workspaceReply.status, 200);
+  const workspaceProjection = await workspaceReply.json();
+  assert.deepEqual(workspaceProjection.projects, [registeredProject]);
+  assert.equal(workspaceProjection.workspace.approved, true);
+  assert.equal(workspaceProjection.workspace.path, await realpath(nested));
   const hello = await bridgeCall(first.bridge, '/hello');
   assert.equal(hello.status, 200);
   assert.equal(hello.body.app, 'chat-on-steroids');

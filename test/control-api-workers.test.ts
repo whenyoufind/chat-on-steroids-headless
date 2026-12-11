@@ -167,6 +167,78 @@ it('withdraws a project worker if its approved root disappears before admission 
   expect((await worker('status', { ownerId })).body.workers).toEqual([]);
 });
 
+it.each([false, true])('delegates in an approved unregistered nested workspace with Git isolation %s', async autoWorktrees => {
+  const root = await fs.mkdtemp(path.join(directory, 'workspace-root-'));
+  const folder = path.join(root, 'nested', 'repository');
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(folder, 'result.txt'), 'Unregistered workspace content');
+  const current = config.getConfig();
+  await config.saveConfig({ ...current, roots: [{ name: 'approved', path: root }],
+    multiAgent: { ...current.multiAgent, autoWorktrees } });
+  if (autoWorktrees) {
+    for (const args of [['init'], ['add', 'result.txt'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'fixture']]) {
+      const result = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+      if (result.status !== 0) throw new Error('Git fixture failed: ' + result.stderr);
+    }
+  }
+  const client = await CosClient.create({ profile: directory, workspace: folder, owner: ownerId });
+  const selection = { projects: [], workspace: { path: folder, approved: true, virtual: '/approved/nested/repository' } };
+  expect(await client.projects()).toEqual(selection);
+  const assignment = { workers: [{ name: 'Audit', goal: 'Inspect the fixture.', scope: ['result.txt'], acceptanceCriteria: ['Report findings.'] }] };
+  const spawn = await client.spawn(assignment) as { runId: string; workers: Array<{ id: string }> };
+  expect(spawn.workers.map(row => row.id)).toEqual(['worker-1']);
+  const repeated = await client.spawn({ ...assignment, runId: spawn.runId }) as typeof spawn;
+  expect(repeated.workers.map(row => row.id)).toEqual(['worker-1']);
+  expect(await client.projects()).toEqual(selection);
+  expect(config.getConfig().roots).toEqual([{ name: 'approved', path: root }]);
+  const state = await client.status(spawn.runId);
+  expect(state.workers[0]?.managedWorktree).toBe(autoWorktrees);
+  expect(broker.statusForCaller({ localOwnerId: ownerId, runId: spawn.runId }).state.agents.find(row => row.id === 'worker-1')?.task)
+    .toContain('COS source workspace: /approved/nested/repository');
+  if (autoWorktrees) await fs.writeFile(path.join(folder, 'result.txt'), 'Changed source content');
+  broker.bindConversation('worker-1', 'unregistered-workspace-worker', spawn.runId);
+  const read = await workerRead(spawn.runId, 'unregistered-workspace-worker');
+  expect(read.isError).not.toBe(true);
+  expect(read.content).toContainEqual({ type: 'text', text: expect.stringContaining('Unregistered workspace content') });
+});
+
+it('refuses unapproved, missing, non-directory and redirected native workspace selections without creating workers', async () => {
+  const root = await fs.mkdtemp(path.join(directory, 'approved-workspace-'));
+  const outside = await fs.mkdtemp(path.join(directory, 'outside-workspace-'));
+  const file = path.join(root, 'file.txt');
+  const link = path.join(root, 'redirected');
+  await fs.writeFile(file, 'fixture');
+  await fs.symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  await config.saveConfig({ ...config.getConfig(), roots: [{ name: 'approved', path: root }] });
+  for (const folder of [outside, path.join(root, 'missing'), file, link]) {
+    const result = await worker('spawn', { ownerId, workspacePath: folder, workers: [{ task: 'Inspect the fixture.' }] });
+    expect(result).toMatchObject({ status: 403, body: { error: 'workspace_not_approved' } });
+  }
+  const client = await CosClient.create({ profile: directory, workspace: outside, owner: ownerId });
+  expect((await client.projects()).workspace).toEqual({ path: outside, approved: false, virtual: null });
+  await expect(client.spawn({ workers: [{ name: 'Audit', goal: 'Inspect the fixture.', scope: ['.'], acceptanceCriteria: ['Report.'] }] })).rejects.toThrow('workspace_not_approved');
+  expect((await client.status()).workers).toEqual([]);
+});
+
+it('rejects native workspace admission if folder approval is revoked during the durable write', async () => {
+  const root = await fs.mkdtemp(path.join(directory, 'workspace-revocation-'));
+  const folder = path.join(root, 'nested');
+  await fs.mkdir(folder);
+  await config.saveConfig({ ...config.getConfig(), roots: [{ name: 'approved', path: root }] });
+  const barrier = faultGate();
+  let first = true;
+  broker.onSwarmPersistNow(async snapshot => {
+    if (first) { first = false; await barrier.hold(); }
+    await durable.writeDurableNow('swarm', snapshot);
+  });
+  const pending = worker('spawn', { ownerId, workspacePath: folder, workers: [{ task: 'Inspect the fixture.' }] });
+  await barrier.entered;
+  await config.saveConfig({ ...config.getConfig(), roots: [] });
+  barrier.release();
+  expect((await pending).status).toBeGreaterThanOrEqual(400);
+  expect((await worker('status', { ownerId })).body.workers).toEqual([]);
+});
+
 it('lets a local orchestrator spawn real broker workers without a ChatGPT prime or unattributed opt-in', async () => {
   const result = await worker('spawn', { ownerId, context: 'Read-only assignment.', workers: [{ label: 'Audit', task: 'Inspect and report.' }] });
   expect(result.status, JSON.stringify(result.body)).toBe(202);

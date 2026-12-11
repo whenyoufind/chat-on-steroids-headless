@@ -8,7 +8,7 @@ export const runSchema = z.object(run).strict();
 export const targetSchema = z.object({ ...run, workerId }).strict();
 export const spawnSchema = z.object({
   ...run,
-  projectId: uuid.optional().describe('An approved local COS project from list_projects. Defaults to the project containing the configured workspace.'),
+  projectId: uuid.optional().describe('Optional registered local COS project ID from list_projects. Omit to use the configured current workspace if approved, even without registration.'),
   context: z.string().max(4000).optional(),
   workers: z.array(z.object({
     name: z.string().trim().min(1).max(60),
@@ -39,7 +39,8 @@ export const statusSchema = z.object({
     model: z.string().nullable(), reasoningEffort: z.string().nullable(), contextTokens: z.number().nullable().optional()
   }))
 });
-export const projectsSchema = z.object({ projects: z.array(z.object({ id: uuid, name: z.string(), path: z.string() })) });
+export const projectsSchema = z.object({ projects: z.array(z.object({ id: uuid, name: z.string(), path: z.string() })),
+  workspace: z.object({ path: z.string(), approved: z.boolean(), virtual: z.string().nullable() }).optional() });
 export const reportsSchema = z.object({ messages: z.array(z.object({
   id: z.string(), runId: uuid.nullable(), from: z.string(), time: z.number(), text: z.string()
 })) });

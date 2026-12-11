@@ -27,6 +27,7 @@ async function fixture() {
   let requests = 0;
   let mutations = 0;
   let failMutation = false;
+  const bodies: unknown[] = [];
   const status = { runId, freeWorkerSlots: 1, retainedHistory: false, workers: [{
     id: 'worker-1', runId, allocationId: runId, label: 'Test', state: 'invited', conversationId: null,
     sessionId: null, turnId: null, pending: 0, awaitingAck: 0, revivable: false, managedWorktree: false,
@@ -37,16 +38,25 @@ async function fixture() {
     if (req.headers.authorization !== 'Bearer ' + token) { res.writeHead(401); res.end('{"error":"unauthorized"}'); return; }
     if (req.method === 'POST') {
       mutations++;
-      req.resume();
       if (failMutation) { req.destroy(); return; }
-      res.end(JSON.stringify({ runId, queued: [] })); return;
+      const chunks: Buffer[] = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        res.end(JSON.stringify({ runId, queued: [] }));
+      });
+      return;
+    }
+    if (req.url?.includes('/projects?')) {
+      res.end(JSON.stringify({ projects: [], workspace: { path: profile, approved: true, virtual: '/approved' } }));
+      return;
     }
     res.end(JSON.stringify(status));
   });
   await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
   await fs.writeFile(path.join(control, 'token'), token + '\n', { mode: 0o600 });
   await fs.writeFile(path.join(control, 'endpoint.json'), JSON.stringify({ protocol: 1, port: (server.address() as AddressInfo).port }), { mode: 0o600 });
-  return { profile, runId, counts: () => ({ requests, mutations }), fail: () => { failMutation = true; }, status };
+  return { profile, runId, counts: () => ({ requests, mutations }), fail: () => { failMutation = true; }, status, bodies };
 }
 
 it('persists one owner per workspace under concurrent starts and refuses cross-workspace implicit reuse', async () => {
@@ -74,7 +84,7 @@ it('does not retry an uncertain mutation or stop workers when a wait is cancelle
 });
 
 it('speaks real MCP over stdio with published schemas and calls the local API', async () => {
-  const { profile, runId } = await fixture();
+  const { profile, runId, bodies } = await fixture();
   const outfile = path.join(profile, 'cos.cjs');
   // Bundle dependencies for this disposable checkout (production uses external node_modules).
   await build({ entryPoints: ['src/orchestrator/cli.ts'], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22' });
@@ -91,5 +101,15 @@ it('speaks real MCP over stdio with published schemas and calls the local API', 
     expect(content?.type).toBe('text');
     if (content?.type === 'text') expect(JSON.parse(content.text)).toMatchObject({ id: 'worker-1', state: 'invited' });
     else throw new Error('No text status');
+    const projects = await client.callTool({ name: 'list_projects', arguments: {} });
+    expect(projects.isError).not.toBe(true);
+    const projection = projects.content?.[0];
+    if (projection?.type === 'text') expect(JSON.parse(projection.text)).toMatchObject({ projects: [], workspace: { path: profile, approved: true } });
+    else throw new Error('No project projection');
+    const spawned = await client.callTool({ name: 'spawn_agents', arguments: { workers: [{ name: 'Audit', goal: 'Inspect fixture', scope: ['README.md'], acceptanceCriteria: ['Report findings'] }] } });
+    expect(spawned.isError).not.toBe(true);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ workspacePath: await fs.realpath(profile), workers: [{ label: 'Audit', task: expect.stringContaining('Inspect fixture') }] });
+    expect(bodies[0]).not.toHaveProperty('projectId');
   } finally { await client.close(); }
 }, 20000);

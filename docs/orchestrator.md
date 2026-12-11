@@ -25,14 +25,13 @@ npm run orchestrator:install
 
 The optional install creates `~/.local/bin/cos` pointing to `out/orchestrator/cos.cjs`. Set `COS_BIN_DIR` to use a different user bin directory. It will not replace an unrelated existing executable. Keep the checkout and its production dependencies in place. Alternatively run the absolute path to the built executable; no installation is necessary.
 
-Use your existing initialized headless profile. Stop its daemon normally from your own terminal or user service manager before making these changes. For a registered project already covered by an approved local folder:
+Use your existing initialized headless profile. Stop its daemon normally from your own terminal or user service manager before enabling the Control API (if it is not already enabled):
 
 ```sh
 node out/headless/main.cjs control-api allow-actions
-node out/headless/main.cjs project-add /absolute/path/to/your/project
 ```
 
-Use the same `--profile /absolute/path` on daemon and client if you do not use the default profile. `project-add` registers an existing approved folder; it does not approve a new folder or create a native ChatGPT Project. If necessary, grant the folder explicitly with the existing `approve` command or private permissions UI. To use isolated Git worktrees, approve a parent of the repository, and enable "Isolate new workers in Git worktrees" in COS. Shared checkouts are otherwise possible: worktree allocation is controlled by COS settings, not the client.
+Use the same `--profile /absolute/path` on daemon and client if you do not use the default profile. Open Codex in a folder already covered by an approved local root; registration is optional. `cos projects` reports whether the configured current workspace is approved, independently of the registered project list. `project-add` is available for optional catalog grouping; it does not approve a new folder or create a native ChatGPT Project. If necessary, grant the folder explicitly with the existing `approve` command or private permissions UI. To use isolated Git worktrees, approve a parent of the repository, and enable "Isolate new workers in Git worktrees" in COS. Shared checkouts are otherwise possible: worktree allocation is controlled by COS settings, not the client.
 
 **Grant boundary:** `control-api allow-actions` is an explicit opt-in to the existing broad local Control API. Other trusted processes of the same OS user that can read the profile token can also act within this grant. Do not publish the port, token, or profile. `control-api read-only` disables worker control while keeping ordinary read routes; `control-api off` disables the API. These commands apply on the next daemon start. Worker mode must also be enabled in COS. The client never enables permissions or starts a daemon itself.
 
@@ -87,7 +86,7 @@ A private random owner UUID is persisted per canonical workspace path and profil
 
 | MCP tool | CLI command | Contract |
 |---|---|---|
-| list_projects | cos projects | Existing approved local projects only |
+| list_projects | cos projects | Current workspace approval and optional registered approved local projects |
 | spawn_agents | cos agents spawn --input assignment.json | Admit a batch of 1–8 assignments |
 | list_agents | cos agents list | Status, exact IDs, model, worktree metadata |
 | agent_status | cos agents status worker-1 | One worker |
@@ -120,7 +119,7 @@ All CLI results are JSON; non-MCP errors go to stderr with nonzero exit. Optiona
 }
 ```
 
-Optionally include `projectId` from `cos projects`. Without it the client selects the deepest registered approved local project containing the configured workspace. The combined task text is capped at 4,000 characters, and shared context at 4,000. COS limits and saved model/reasoning defaults still apply. Admission does not prove a browser chat received the task.
+Optionally include `projectId` from `cos projects`. Without it the client selects its exact configured workspace (the current directory by default), even if the project list is empty. The daemon checks the canonical existing folder against current approved local roots before admission and again before commit. No catalog entry or folder grant is created. The source workspace is included in the durable worker task context for unregistered workspace selection, and the existing broker cwd binding applies; managed worktrees retain priority. The combined task text is capped at 4,000 characters, and shared context at 4,000 including the generated workspace note. COS limits and saved model/reasoning defaults still apply. Admission does not prove a browser chat received the task. Rebuild and restart both daemon and MCP client when upgrading to this workspace selection contract.
 
 `wait_agents` waits until any/all selected workers are sleeping, finished or failed. It returns explicit `timedOut` without cancelling work; cancellation of the MCP call only cancels that wait. It does not interpret lifecycle as successful completion. Use reports and actual verification. Results are worker-reported text, not independently verified test or changed-file metadata. Worktree path, base and branch come from the broker's existing lease registry and are metadata, not a fresh validation of its contents. Review Git diff/status and run tests yourself. No automatic merge, cleanup or push.
 

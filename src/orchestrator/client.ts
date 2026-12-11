@@ -114,7 +114,9 @@ export class CosClient {
   }
 
   async health(signal?: AbortSignal) { return this.call('/v1/health', undefined, signal); }
-  async projects(signal?: AbortSignal) { return projectsSchema.parse(await this.call(this.route('/projects'), undefined, signal)); }
+  async projects(signal?: AbortSignal) {
+    return projectsSchema.parse(await this.call(this.route('/projects') + '?' + new URLSearchParams({ workspacePath: this.workspace }), undefined, signal));
+  }
   async status(runId?: string, signal?: AbortSignal): Promise<Status> {
     return statusSchema.parse(await this.call(this.route('', runId), undefined, signal));
   }
@@ -123,16 +125,10 @@ export class CosClient {
   }
   async spawn(args: SpawnArgs, signal?: AbortSignal) {
     const tasks = args.workers.map(worker => ({ label: worker.name, task: assignment(worker) }));
-    const { projects } = await this.projects(signal);
-    const within = (folder: string) => {
-      const rel = path.relative(folder, this.workspace);
-      return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
-    };
-    const project = args.projectId ? projects.find(p => p.id === args.projectId) :
-      projects.filter(p => within(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
-    if (!project) throw new Error('No approved local COS project selected. Register the project in COS or choose an ID from list_projects.');
-    // Always use the app's approved project binding, never accept arbitrary filesystem grants.
-    return this.call(this.route('/spawn'), { runId: args.runId, projectId: project.id, context: args.context, workers: tasks }, signal);
+    // The daemon checks either selection against current approved roots. No catalog
+    // registration or client-side permission decision is needed for the default cwd.
+    const selection = args.projectId ? { projectId: args.projectId } : { workspacePath: this.workspace };
+    return this.call(this.route('/spawn'), { runId: args.runId, ...selection, context: args.context, workers: tasks }, signal);
   }
   async message(args: { runId?: string; workerId: string; text: string }, signal?: AbortSignal) {
     return this.call(this.route('/message'), { runId: args.runId, messages: [{ to: args.workerId, text: args.text }] }, signal);

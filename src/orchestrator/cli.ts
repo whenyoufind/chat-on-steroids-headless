@@ -9,7 +9,7 @@ Usage: cos [--profile DIR] [--workspace DIR] [--owner UUID] COMMAND
   mcp                                  Serve MCP on stdin/stdout
   health                               Check the local Control API
   owner                                Show the stable workspace owner UUID
-  projects                             List approved local COS projects
+  projects                             Check current workspace and list optional registered projects
   agents spawn [--input FILE]          Read a structured assignment from FILE or stdin
   agents list [--run UUID]              List workers
   agents status WORKER [--run UUID]     Inspect a worker

@@ -229,7 +229,7 @@ Enable Topics for your bot in @BotFather, then send `/topics` in General (or `/t
 
 ## External orchestration
 
-For the native Codex STDIO MCP server, JSON CLI, and explicit local Control API setup, see [COS Orchestrator](orchestrator.md). The headless daemon can register an already-approved local project with `project-add PATH` and configure the local API with `control-api off|read-only|allow-actions` while stopped.
+For the native Codex STDIO MCP server, JSON CLI, and explicit local Control API setup, see [COS Orchestrator](orchestrator.md). Codex can delegate directly in an approved local folder without project registration. The headless daemon can optionally register an already-approved local project with `project-add PATH` and configure the local API with `control-api off|read-only|allow-actions` while stopped.
 
 ## Scope and compatibility
 

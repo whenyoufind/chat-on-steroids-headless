@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import path from 'node:path';
+import { rawPromises as fs } from './rawfs.js';
+import { isContained, nativePathIdentity, resolvePath, toVirtualPath } from './sandbox.js';
 import { clearAgent, persistAgentAuthorityNow, acknowledgeLocalReports, offerMessagesForCaller, persistCriticalSwarmNow, requestWorkerBootstraps,
   requestWorkerRevivals, stageMessages, statusForCaller, type Caller } from './agents.js';
 import { acceptAgentMutation, measureSleepingWorkers, spawnAgentWorkers } from './agent-admission.js';
@@ -13,8 +16,10 @@ import { findSessionByConversation } from './session/store.js';
 const uuid = z.string().uuid().refine(value => value === value.toLowerCase());
 const routePattern = /^\/v1\/workers\/([0-9a-f-]{36})(?:\/(spawn|message|reports|ack|stop|projects))?$/;
 const run = { runId: uuid.optional() };
-const spawnBody = z.object({ ...run, projectId: uuid.optional(), context: z.string().max(4000).optional(),
-  workers: z.array(z.object({ label: z.string().trim().min(1).max(60).optional(), task: z.string().trim().min(1).max(4000) }).strict()).min(1).max(8) }).strict();
+const workspacePathSchema = z.string().min(1).max(4096);
+const spawnBody = z.object({ ...run, projectId: uuid.optional(), workspacePath: workspacePathSchema.optional(), context: z.string().max(4000).optional(),
+  workers: z.array(z.object({ label: z.string().trim().min(1).max(60).optional(), task: z.string().trim().min(1).max(4000) }).strict()).min(1).max(8) }).strict()
+  .refine(body => !(body.projectId && body.workspacePath));
 const workerId = z.string().regex(/^worker-[1-9][0-9]{0,5}$/);
 const stopBody = z.object({ runId: uuid, workerId, allocationId: uuid, turnId: z.string().min(1).max(256).optional() }).strict();
 const messageBody = z.object({ ...run, messages: z.array(z.object({ to: z.string().regex(/^worker-[1-9][0-9]{0,5}$/),
@@ -37,6 +42,28 @@ function enabled(): void {
   const config = getConfig();
   if (!config.controlApi.enabled || !config.controlApi.allowActions) throw new RequestError(403, 'actions_disabled');
   if (!config.multiAgent.enabled) throw new RequestError(403, 'workers_disabled');
+}
+
+/** A native workspace selects existing authority; it never creates a root or a project. */
+async function approvedWorkspace(folder: string): Promise<{ virtual: string; real: string }> {
+  const roots = getConfig().roots;
+  const local = roots.filter(root => !root.remote);
+  if (!path.isAbsolute(folder) || folder !== folder.trim() || folder.split(/[\\/]/).some(part => part === '..' || part === '.')) {
+    throw new RequestError(400, 'invalid_workspace');
+  }
+  // Explicit native-path selection, not the ambiguous POSIX virtual-path namespace.
+  const root = local.filter(entry => isContained(entry.path, folder)).sort((a, b) => b.path.length - a.path.length)[0];
+  if (!root) throw new RequestError(403, 'workspace_not_approved');
+  try {
+    const resolved = await resolvePath(local, toVirtualPath(root, root.path, folder));
+    if (nativePathIdentity(resolved.real) !== nativePathIdentity(folder) || !(await fs.stat(resolved.real)).isDirectory()) {
+      throw new Error('Workspace changed or is not a directory');
+    }
+    if (JSON.stringify(getConfig().roots) !== JSON.stringify(roots)) throw new Error('Roots changed');
+    return { virtual: resolved.virtual, real: resolved.real };
+  } catch {
+    throw new RequestError(403, 'workspace_not_approved');
+  }
 }
 
 async function status(caller: Caller) {
@@ -66,7 +93,8 @@ export async function serveWorkerRead(route: string, params: URLSearchParams): P
   if (!selected || (selected.action !== undefined && selected.action !== 'reports' && selected.action !== 'projects')) return undefined;
   enabled();
   if (selected.action === 'projects') {
-    if (params.size) throw new RequestError(400, 'invalid_query');
+    const query = params.getAll('workspacePath');
+    if (params.size !== query.length || query.length > 1 || (query.length && !workspacePathSchema.safeParse(query[0]).success)) throw new RequestError(400, 'invalid_query');
     const projects = [];
     for (const project of await listProjects()) {
       if (project.remote || project.ungrouped) continue;
@@ -74,7 +102,11 @@ export async function serveWorkerRead(route: string, params: URLSearchParams): P
       enabled();
       if (workspace) projects.push({ id: project.id, name: project.name, path: workspace.real });
     }
-    return { projects };
+    const folder = query[0];
+    if (!folder) return { projects };
+    const workspace = await approvedWorkspace(folder).catch(() => null);
+    enabled();
+    return { projects, workspace: { path: folder, approved: !!workspace, virtual: workspace?.virtual ?? null } };
   }
   const query: Record<string, string> = Object.create(null);
   for (const [key, value] of params) {
@@ -113,9 +145,22 @@ export async function serveWorkerAction(method: string, route: string, raw: unkn
     assertWorkerAccess();
     const caller = { ...selected.caller, runId: body.runId };
     const roots = JSON.stringify(getConfig().roots);
-    const workspace = body.projectId ? await projectWorkspace(body.projectId) : null;
+    const selectWorkspace = async () => {
+      if (body.workspacePath) return approvedWorkspace(body.workspacePath);
+      if (!body.projectId) return null;
+      const project = (await listProjects()).find(row => row.id === body.projectId && !row.remote && !row.ungrouped);
+      if (!project) throw new RequestError(403, 'project_not_approved');
+      return approvedWorkspace(project.path);
+    };
+    const workspace = await selectWorkspace();
+    // Keep the source directory in the durable task context as well as the existing cwd
+    // binding. A managed checkout, when present, remains the worker's working directory.
+    const context = workspace && body.workspacePath
+      ? [`COS source workspace: ${workspace.virtual}. Use the allocated Git worktree if one is announced; otherwise use this workspace. This is task scope, not additional permission.`, body.context].filter(Boolean).join('\n\n')
+      : body.context;
+    if (context && context.length > 4000) throw new RequestError(400, 'workspace_context_too_long');
     const result = await spawnAgentWorkers(
-      { caller, context: body.context, workers: body.workers }, async () => workspace,
+      { caller, context, workers: body.workers }, async () => workspace,
       () => {
         const caps = effectiveCapabilities(getConfig());
         return caps.command && caps.create && caps.edit;
@@ -126,7 +171,10 @@ export async function serveWorkerAction(method: string, route: string, raw: unkn
           assertWorkerAccess();
           if (workspace && JSON.stringify(getConfig().roots) !== roots) throw new RequestError(409, 'project_roots_changed');
         },
-        validate: async () => { if (body.projectId) await projectWorkspace(body.projectId); }
+        validate: async () => {
+          const current = await selectWorkspace();
+          if (current?.real !== workspace?.real || current?.virtual !== workspace?.virtual) throw new RequestError(409, 'workspace_changed');
+        }
       });
     requestWorkerBootstraps(result.created.map(worker => worker.id), result.runId);
     return { status: 202, body: { runId: result.runId, workers: result.created.map(worker => ({ id: worker.id, label: worker.label, state: worker.state })),
